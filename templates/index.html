@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCG Price Checker</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #6a7380; --line: #e3e6ea;
+    --accent: #3b5bdb; --good: #1c7c3b; --bad: #b42318; --chip: #eef1f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171b; --card: #1d2127; --text: #e8eaed; --muted: #9aa3ae; --line: #2c323a;
+            --accent: #7c93f5; --good: #4cc38a; --bad: #f4806f; --chip: #262c34; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; }
+  input[type=text] { flex: 1 1 260px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px;
+         background: var(--card); color: var(--text); font: inherit; }
+  button, .btn { padding: 11px 16px; border: 0; border-radius: 10px; background: var(--accent); color: #fff;
+         font: inherit; cursor: pointer; }
+  button.ghost, .btn.ghost { background: var(--chip); color: var(--text); }
+  button:disabled { opacity: .6; cursor: wait; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+  .chip { padding: 6px 12px; border-radius: 999px; background: var(--chip); cursor: pointer; border: 1px solid transparent; }
+  .chip.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #drop { margin-top: 10px; padding: 12px; border: 1.5px dashed var(--line); border-radius: 10px; color: var(--muted);
+          text-align: center; }
+  #drop.over { border-color: var(--accent); color: var(--accent); }
+  #status { margin: 16px 0; color: var(--muted); }
+  #status.err { color: var(--bad); }
+  .grid { display: grid; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+          display: grid; grid-template-columns: 110px 1fr; gap: 14px; }
+  .card img { width: 110px; border-radius: 8px; background: var(--chip); }
+  .noimg { width: 110px; height: 150px; border-radius: 8px; background: var(--chip); }
+  .card h3 { margin: 0; font-size: 16px; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num { text-align: right; white-space: nowrap; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .thai { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+  .verdict { padding: 8px 10px; border-radius: 8px; background: var(--chip); margin: 6px 0; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .small { font-size: 12px; color: var(--muted); }
+  .links { margin: 14px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  .ebay { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 12px 0; }
+  @media (max-width: 560px) { .card { grid-template-columns: 80px 1fr; } .card img, .noimg { width: 80px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>TCG Price Checker</h1>
+  <p class="sub">เทียบราคาการ์ดจาก TCGplayer · Cardmarket · eBay กับร้านในไทย (แปลงเป็นบาทให้)</p>
+
+  <div class="chips" id="games">
+    {% for key, g in games.items() %}
+      <span class="chip{% if loop.first %} on{% endif %}" data-game="{{ key }}">{{ g.label }}</span>
+    {% endfor %}
+  </div>
+
+  <form class="bar" id="form">
+    <input type="text" id="q" placeholder="ชื่อการ์ด เช่น Charizard ex, Lightning Bolt, OP01-001" autocomplete="off" autofocus>
+    <button type="submit" id="go">ค้นหา</button>
+    {% if image_enabled %}
+      <button type="button" class="ghost" id="pick">📷 ค้นด้วยรูป</button>
+      <input type="file" id="file" accept="image/*" hidden>
+    {% endif %}
+  </form>
+  {% if image_enabled %}
+    <div id="drop">ลากรูปการ์ดมาวางที่นี่ หรือกด Ctrl+V เพื่อวางรูปจากคลิปบอร์ด</div>
+  {% else %}
+    <div id="drop" class="small">ค้นด้วยรูปยังไม่เปิด: ตั้งค่า ANTHROPIC_API_KEY ก่อนรันโปรแกรม (ดู README)</div>
+  {% endif %}
+
+  <div id="status"></div>
+  <div id="extra"></div>
+  <div class="grid" id="results"></div>
+</main>
+
+<script>
+const IMAGE_ENABLED = {{ 'true' if image_enabled else 'false' }};
+let game = document.querySelector('.chip.on').dataset.game;
+let lastLinks = null;
+
+const $ = (s) => document.querySelector(s);
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
+  }
+  kids.flat().forEach(k => n.append(k));
+  return n;
+}
+function link(href, text) {
+  // อนุญาตเฉพาะลิงก์ http(s) กันข้อมูลจากเว็บนอกฝัง javascript: เข้ามา
+  if (!/^https?:\/\//i.test(href || '')) return document.createTextNode(text);
+  return el('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
+}
+const fmt = (n, d = 2) => n == null ? '–' : n.toLocaleString('th-TH', { minimumFractionDigits: d, maximumFractionDigits: d });
+const cur = { USD: '$', EUR: '€', THB: '฿' };
+
+document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(x => x.classList.remove('on'));
+  c.classList.add('on'); game = c.dataset.game;
+}));
+
+function setStatus(text, err = false) { const s = $('#status'); s.textContent = text; s.className = err ? 'err' : ''; }
+
+async function search() {
+  const q = $('#q').value.trim();
+  if (q.length < 2) return setStatus('พิมพ์ชื่อการ์ดอย่างน้อย 2 ตัวอักษร', true);
+  $('#go').disabled = true; $('#results').replaceChildren(); $('#extra').replaceChildren();
+  setStatus(game === 'onepiece' || game === 'fab'
+    ? 'กำลังค้นหา... (ครั้งแรกของเกมนี้ต้องโหลดฐานข้อมูลราคา อาจใช้เวลาสักครู่)' : 'กำลังค้นหา...');
+  try {
+    const r = await fetch('/api/search?' + new URLSearchParams({ q, game }));
+    const d = await r.json();
+    if (!r.ok) return setStatus(d.error || 'เกิดข้อผิดพลาด', true);
+    lastLinks = d.links;
+    render(d);
+  } catch (e) { setStatus('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', true); }
+  finally { $('#go').disabled = false; }
+}
+
+function render(d) {
+  const rateTxt = `อัตราแลกเปลี่ยน: 1 USD ≈ ${fmt(d.rates.USD)} บาท · 1 EUR ≈ ${fmt(d.rates.EUR)} บาท` +
+    (d.rates.live ? '' : ' (ค่าประมาณ ดึงเรทสดไม่ได้)');
+  setStatus(d.cards.length ? `พบ ${d.cards.length} รายการ · ${rateTxt}` : 'ไม่พบการ์ดที่ตรงกับคำค้น');
+
+  const extra = $('#extra');
+  if (d.ebay) {
+    extra.append(el('div', { class: 'ebay' },
+      el('b', { text: 'eBay ' }),
+      document.createTextNode(`ราคากลางของรายการที่ลงขาย (${d.ebay.count} รายการ): $${fmt(d.ebay.median)} ≈ ฿${fmt(d.ebay.median_thb, 0)} · ต่ำสุด $${fmt(d.ebay.low)} `),
+      link(d.ebay.url, 'ดูบน eBay'),
+      el('div', { class: 'small', text: 'เป็นราคาที่ตั้งขาย ไม่ใช่ราคาที่ขายได้จริง' })));
+  }
+  extra.append(el('div', { class: 'links' },
+    link(d.links.ebay_sold, 'eBay: ราคาที่ขายแล้ว'),
+    link(d.links.cardmarket, 'Cardmarket: ค้นหา'),
+    link(d.links.tcgplayer, 'TCGplayer: ค้นหา')));
+
+  const grid = $('#results');
+  d.cards.forEach(c => grid.append(cardEl(c)));
+}
+
+function cardEl(c) {
+  const img = c.image ? el('img', { src: c.image, alt: c.name, loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('div', { class: 'noimg' });
+  const rows = c.prices.length ? c.prices.map(p => el('tr', {},
+      el('td', {}, link(p.url, p.source)),
+      el('td', { class: 'small', text: p.kind }),
+      el('td', { class: 'num', text: `${cur[p.currency] || ''}${fmt(p.amount)}` }),
+      el('td', { class: 'num', text: `≈ ฿${fmt(p.thb, 0)}` })))
+    : [el('tr', {}, el('td', { colspan: 4, class: 'small', text: 'ไม่มีข้อมูลราคาของการ์ดใบนี้' }))];
+  const table = el('table', {},
+    el('tr', {}, el('th', { text: 'แหล่ง' }), el('th', { text: 'ชนิดราคา' }), el('th', { class: 'num', text: 'ราคา' }), el('th', { class: 'num', text: 'เป็นบาท' })),
+    rows);
+  const thai = el('div', { class: 'thai' });
+  const btn = el('button', { class: 'ghost', text: '🇹🇭 เช็กราคาในไทย' });
+  btn.addEventListener('click', () => checkThai(c, btn, thai));
+  return el('div', { class: 'card' }, img,
+    el('div', {},
+      el('h3', { text: c.name }),
+      el('div', { class: 'meta', text: [c.set, c.number && '#' + c.number, c.rarity].filter(Boolean).join(' · ') }),
+      table, el('div', { style: 'margin-top:10px' }, btn), thai));
+}
+
+async function checkThai(c, btn, box) {
+  btn.disabled = true; box.replaceChildren(el('div', { class: 'small', text: 'กำลังค้นหาตามร้านในไทย...' }));
+  try {
+    const q = c.name.replace(/\(.*?\)/g, '').trim();
+    const r = await fetch('/api/thai?' + new URLSearchParams({ q }));
+    const d = await r.json();
+    if (!r.ok) { box.replaceChildren(el('div', { class: 'bad', text: d.error })); return; }
+    box.replaceChildren();
+    const all = [];
+    d.shops.forEach(s => {
+      box.append(el('div', {}, el('b', { text: s.shop + ' ' }), link(s.search_url, '(เปิดหน้าค้นหาของร้าน)')));
+      if (s.error) box.append(el('div', { class: 'small', text: s.error }));
+      else if (!s.items.length) box.append(el('div', { class: 'small', text: 'ไม่พบสินค้าที่ตรงกัน' }));
+      s.items.forEach(i => {
+        if (i.match && i.available && i.thb) all.push(i.thb);
+        box.append(el('div', {}, link(i.url, i.title), document.createTextNode(` — ฿${fmt(i.thb, 0)}`),
+          i.available ? '' : el('span', { class: 'small', text: ' (หมด)' }),
+          i.match ? '' : el('span', { class: 'small', text: ' (ชื่ออาจไม่ตรง)' })));
+      });
+    });
+    if (all.length && c.lowest_thb) {
+      const low = Math.min(...all), diff = low - c.lowest_thb, pct = diff / c.lowest_thb * 100;
+      box.prepend(el('div', { class: 'verdict' },
+        `ไทยถูกสุด ฿${fmt(low, 0)} เทียบตลาดโลกถูกสุด ฿${fmt(c.lowest_thb, 0)} → `,
+        el('b', { class: diff > 0 ? 'bad' : 'good', text: diff > 0 ? `แพงกว่า ${fmt(pct, 0)}%` : `ถูกกว่า ${fmt(-pct, 0)}%` }),
+        el('div', { class: 'small', text: 'ยังไม่รวมค่าส่ง/ภาษีนำเข้า และสภาพการ์ดอาจไม่เท่ากัน' })));
+    }
+  } catch (e) { box.replaceChildren(el('div', { class: 'bad', text: 'ค้นหาในไทยไม่สำเร็จ' })); }
+  finally { btn.disabled = false; }
+}
+
+$('#form').addEventListener('submit', (e) => { e.preventDefault(); search(); });
+
+// ---- ค้นด้วยรูป ----
+async function sendImage(file) {
+  if (!IMAGE_ENABLED || !file || !file.type.startsWith('image/')) return;
+  setStatus('กำลังให้ Claude อ่านชื่อการ์ดจากรูป...');
+  const fd = new FormData(); fd.append('image', file);
+  try {
+    const r = await fetch('/api/image', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) return setStatus(d.error || 'อ่านรูปไม่สำเร็จ', true);
+    $('#q').value = [d.name, d.number].filter(Boolean).join(' ');
+    const chip = document.querySelector(`.chip[data-game="${d.game}"]`);
+    if (chip) chip.click();
+    search();
+  } catch (e) { setStatus('ส่งรูปไม่สำเร็จ', true); }
+}
+if (IMAGE_ENABLED) {
+  $('#pick').addEventListener('click', () => $('#file').click());
+  $('#file').addEventListener('change', (e) => sendImage(e.target.files[0]));
+  const drop = $('#drop');
+  ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => sendImage(e.dataTransfer.files[0]));
+  document.addEventListener('paste', (e) => {
+    const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+    if (f) sendImage(f);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "_note": "รายชื่อร้านในไทยที่ใช้เทียบราคา. type=shopify จะดึงราคาอัตโนมัติผ่าน /search/suggest.json. ร้านที่ไม่ใช่ Shopify จะแสดงเป็นลิงก์ค้นหาแทน. ลบ/เพิ่มร้านได้ตามต้องการ",
+  "thai_shops": [
+    { "name": "Big Bear Cards and Hobby", "url": "https://bigbearcards.com", "type": "shopify", "currency": "THB" },
+    { "name": "Yannick The Gathering", "url": "https://yannickthegathering.com", "type": "shopify", "currency": "THB" },
+    { "name": "Nx Gallery", "url": "https://nx.gallery", "type": "shopify", "currency": "THB" }
+  ]
+}
